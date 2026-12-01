@@ -1,0 +1,21 @@
+{
+  "id": "pet-stage-fx",
+  "name": "界宠剧场 · Pet Stage FX",
+  "version": "1.1.0",
+  "description": "Live Canvas 独立子插件：参考 codespider-studio 概念集的多角色化身式表演与魔法特效包（双子星芒 / 字符巨鲸 / 机械蜘蛛 / 神圣天使 / 可爱橘猫 / 幽灵骷髅 / 立体机动斥候）。删除或禁用本目录不影响父插件运行。",
+  "enabled": true,
+  "styles": [
+    "styles.css"
+  ],
+  "scripts": [
+    "registry.js",
+    "pets/gemini.js",
+    "pets/whale.js",
+    "pets/spider.js",
+    "pets/angel.js",
+    "pets/cat.js",
+    "pets/skeleton.js",
+    "pets/odm.js",
+    "index.js"
+  ]
+}

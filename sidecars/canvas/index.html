@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Canvas</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/styles.css?v=13" />
+</head>
+<body>
+  <div class="canvas-root">
+    <!-- Minimal translucent top-right floating cluster: filename badge + generic extension slot + day/night toggle -->
+    <div class="floating-controls">
+      <div id="floatingFile" class="floating-file hidden">
+        <span id="floatingDot" class="floating-dot"></span>
+        <span id="floatingName"></span>
+      </div>
+      <div id="extControls" class="ext-controls"></div>
+      <button id="themeToggle" class="theme-toggle" type="button" aria-label="切换黑夜/白天模式" title="切换黑夜/白天模式"></button>
+    </div>
+
+    <!-- 100% full-height edge-to-edge upward reverse-waterfall aperture -->
+    <div id="apertureViewport" class="aperture-viewport">
+      <div id="apertureTrack"></div>
+      <!-- Generic isolated overlay mount point for optional sub-plugins -->
+      <div id="extStageRoot" class="ext-stage-root" aria-hidden="true"></div>
+    </div>
+  </div>
+  <script src="/app.js?v=13"></script>
+</body>
+</html>
