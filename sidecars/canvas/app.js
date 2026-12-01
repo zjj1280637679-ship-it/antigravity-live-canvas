@@ -1,7 +1,7 @@
 (() => {
-  const POLL_ACTIVE_MS = 450;
-  const POLL_IDLE_MS = 2800;
-  const POLL_HIDDEN_MS = 5000;
+  const POLL_ACTIVE_MS = 350;
+  const POLL_IDLE_MS = 750;
+  const POLL_HIDDEN_MS = 3000;
   const MAX_PENDING_QUEUE = 10;
   const CLIENT_STALE_FALLBACK_MS = 20000;
   const TARGET_ROW_H = 32;
@@ -542,7 +542,10 @@
             unmount: typeof cleanup === 'function' ? cleanup : (typeof ext.unmount === 'function' ? ext.unmount : null),
           });
           return true;
-        } catch {
+        } catch (err) {
+          if (typeof console !== 'undefined' && console.warn) {
+            console.warn('[LiveCanvas] extension mount failed:', ext.id, err);
+          }
           return false;
         }
       },
@@ -1473,6 +1476,9 @@
 
     state.currentLines = [...afterLines];
     state.lastScene = scene;
+    if (typeof scene.seq === 'number' && scene.seq > state.snappedSeq) {
+      state.snappedSeq = scene.seq;
+    }
     state.playingSceneType = '';
     setAccentDot('done');
     extHost.emit('scene:done', { file: scene.file });
@@ -1753,14 +1759,15 @@
         state.agentStatus = lc.status;
         syncAgentActivity(lc.active, data.activity || null);
 
-        if (!lc.active) {
-          // AI stopped or went idle without active listener -> finish immediately to finale!
+        if (mine.length > 0) {
+          // Always play newly captured live edits/scans even if Stop fired right before this poll!
+          enqueueScenes(mine);
+        } else if (!lc.active) {
+          // Let any in-flight real edit finish playing gracefully before snapping to finale
           const targetSeq = Number(finaleCandidate?.seq || 0);
-          if (state.processing || state.queue.length > 0 || (finaleCandidate && targetSeq !== state.snappedSeq)) {
+          if (!state.processing && state.queue.length === 0 && finaleCandidate && targetSeq !== state.snappedSeq) {
             snapToFinale(finaleCandidate, { animateFade: true });
           }
-        } else if (mine.length > 0) {
-          enqueueScenes(mine);
         }
       }
     } catch {

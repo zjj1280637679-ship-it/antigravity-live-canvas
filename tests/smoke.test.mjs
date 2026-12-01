@@ -291,3 +291,150 @@ test('hooks/capture.mjs handles full lifecycle and 6-way parallel tool calls wit
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
 });
+
+test('hooks/capture.mjs never misattributes a USER_INPUT root conversation to its own child subagent', async () => {
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'live-canvas-root-test-'));
+  const brainDir = path.join(tmpBase, 'brain');
+  const dataDir = path.join(tmpBase, 'plugin_data', 'live-canvas');
+  const rootConv = 'aaaaaaaa-1111-2222-3333-444444444444';
+  const childConv = 'bbbbbbbb-5555-6666-7777-888888888888';
+
+  try {
+    // Root user conversation with USER_INPUT on L1 AND a child subagent reply inside messages/
+    const rootLogs = path.join(brainDir, rootConv, '.system_generated', 'logs');
+    const rootMsgs = path.join(brainDir, rootConv, '.system_generated', 'messages');
+    fs.mkdirSync(rootLogs, { recursive: true });
+    fs.mkdirSync(rootMsgs, { recursive: true });
+    const rootTranscript = path.join(rootLogs, 'transcript.jsonl');
+    fs.writeFileSync(
+      rootTranscript,
+      JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: '<USER_REQUEST>hello</USER_REQUEST>' }) + '\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(rootMsgs, '001.json'),
+      JSON.stringify({ id: 'm1', recipient: rootConv, sender: childConv }),
+      'utf8'
+    );
+
+    // Child subagent conversation with SYSTEM_MESSAGE sender=rootConv on L1
+    const childLogs = path.join(brainDir, childConv, '.system_generated', 'logs');
+    fs.mkdirSync(childLogs, { recursive: true });
+    const childTranscript = path.join(childLogs, 'transcript.jsonl');
+    fs.writeFileSync(
+      childTranscript,
+      JSON.stringify({ step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', content: `[Message] sender=${rootConv}` }) + '\n',
+      'utf8'
+    );
+
+    const env = { PLUGIN_DATA: dataDir, PLUGIN_ROOT: ROOT };
+
+    await runCaptureHook(
+      { hookEventName: 'PreInvocation', conversationId: rootConv, transcriptPath: rootTranscript, invocationNum: 1 },
+      env
+    );
+    await runCaptureHook(
+      { hookEventName: 'PostToolUse', conversationId: childConv, transcriptPath: childTranscript, toolCall: { name: 'grep_search', args: { Query: 'test' } } },
+      env
+    );
+
+    const states = JSON.parse(fs.readFileSync(path.join(dataDir, 'turn_state.json'), 'utf8'));
+    assert.equal(states[childConv], undefined, 'child subagent must NOT become a root key in turn_state.json');
+    assert.equal(states[rootConv]?.status, 'running', 'root user conversation must retain authoritative turn_state key');
+    assert.equal(states[rootConv]?.lastConvId, childConv, 'child subagent activity should roll up into root conversation');
+  } finally {
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+});
+
+test('hooks/capture.mjs preserves literal $&/$1 in edit diffs, formats call_mcp_tool, ignores blank inspect files, and aligns phases with gemini-neon', async () => {
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'live-canvas-reg-test-'));
+  const dataDir = path.join(tmpBase, 'plugin_data');
+  const workDir = path.join(tmpBase, 'workspace');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(workDir, { recursive: true });
+
+  const convId = 'cccccccc-1111-2222-3333-444444444444';
+  const env = { PLUGIN_DATA: dataDir, PLUGIN_ROOT: ROOT };
+
+  try {
+    // 1. Literal $& and $1 in Target must NOT be expanded by String.prototype.replace
+    const regexFile = path.join(workDir, 'escape.js');
+    fs.writeFileSync(regexFile, 'export const out = src.replace(/a/g, "fixed");\n', 'utf8');
+    await runCaptureHook(
+      {
+        hookEventName: 'PostToolUse',
+        conversationId: convId,
+        cwd: workDir,
+        workspacePaths: [workDir],
+        stepIdx: 1,
+        toolCall: {
+          name: 'edit_file',
+          args: {
+            Path: regexFile,
+            Target: 'src.replace(/a/g, "$&-$1-$$")',
+            Replacement: 'src.replace(/a/g, "fixed")',
+          },
+        },
+      },
+      env
+    );
+
+    // 2. Blank-only file read_file must NOT produce a noisy empty inspect scene
+    const blankFile = path.join(workDir, 'blank.txt');
+    fs.writeFileSync(blankFile, '   \n\t\n  \n', 'utf8');
+    await runCaptureHook(
+      {
+        hookEventName: 'PostToolUse',
+        conversationId: convId,
+        cwd: workDir,
+        workspacePaths: [workDir],
+        stepIdx: 2,
+        toolCall: { name: 'read_file', args: { Path: blankFile } },
+      },
+      env
+    );
+
+    // 3. call_mcp_tool should emit clean mcp phase + readable server/tool label
+    await runCaptureHook(
+      {
+        hookEventName: 'PostToolUse',
+        conversationId: convId,
+        cwd: workDir,
+        stepIdx: 3,
+        toolCall: {
+          name: 'call_mcp_tool',
+          args: { ServerName: 'chrome-devtools', ToolName: 'take_snapshot' },
+        },
+      },
+      env
+    );
+
+    const scenes = fs
+      .readFileSync(path.join(dataDir, 'scenes.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+    assert.equal(scenes.length, 1, 'blank inspect file must be ignored, leaving only the edit scene');
+    assert.ok(
+      scenes[0].beforeLines.some((l) => l.includes('"$&-$1-$$"')),
+      `expected literal $&/$1/$$ preserved in beforeLines, got: ${JSON.stringify(scenes[0].beforeLines)}`
+    );
+
+    const ts = JSON.parse(fs.readFileSync(path.join(dataDir, 'turn_state.json'), 'utf8'));
+    assert.equal(ts[convId]?.activity?.phase, 'mcp');
+    assert.ok(ts[convId]?.activity?.label?.includes('chrome-devtools/take_sn'));
+
+    // 4. Phase contract check: every phase checked in gemini-neon.js must exist in hooks/capture.mjs
+    const captureSrc = fs.readFileSync(path.join(ROOT, 'hooks', 'capture.mjs'), 'utf8');
+    const neonSrc = fs.readFileSync(path.join(ROOT, 'extensions', 'pet-stage-fx', 'pets', 'gemini-neon.js'), 'utf8');
+    const emittedPhases = new Set([...captureSrc.matchAll(/phase:\s*'([a-z]+)'/g)].map((m) => m[1]));
+    const checkedPhases = [...neonSrc.matchAll(/activityPhase\s*===\s*'([a-z]+)'/g)].map((m) => m[1]);
+    assert.ok(checkedPhases.length >= 5, 'expected gemini-neon to inspect activityPhase');
+    for (const p of checkedPhases) {
+      assert.ok(emittedPhases.has(p), `gemini-neon checks unknown phase "${p}" not emitted by hooks/capture.mjs`);
+    }
+  } finally {
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+});

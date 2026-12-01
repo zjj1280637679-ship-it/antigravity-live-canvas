@@ -2,6 +2,19 @@
 
 All notable changes to **Antigravity Live Canvas** are documented in this file.
 
+## [1.1.0] - 2026-12-02
+
+### Added
+- **New Flagship Pet: `Gemini Neon` (`extensions/pet-stage-fx/pets/gemini-neon.js`, `v1.2.1`)**: Self-contained 4-state transparent sprite pet (`sideA`, `work`, `sideB`, `blackcat`) paired with pure Canvas 2D Neon math VFX — zero-occlusion polite perch, twin side-array forehead-avoiding Bézier rune beams, 2.5D isometric voxel sparks, mid-range cyber black-cat parabolic leap, and far-range twin star-portal warp.
+- **Gemini Neon Cartoon Plugin Icon (`assets/logo.png`)**: 256×256 transparent PNG plugin icon optimized for both dark and light Antigravity themes.
+- **Standalone Gemini Refined Module Archive (`materials/gemini-refined-module/`)**: Classic & Neon sprites, Live2D 3-layer eye-tracking rigs, reference TypeScript renderers, chroma-key scripts, and technical specs with explicit Apache-2.0 / CC BY-NC-SA 4.0 attribution boundaries.
+- **Expanded Regression Test Suite (`tests/smoke.test.mjs`, 8/8 passing)**: Added tests guarding root-conversation ownership vs child subagents, literal `$&/$1/$$` diff reconstruction, `call_mcp_tool` activity labeling, blank inspect filtering, and cross-module `activityPhase` contract alignment.
+
+### Fixed
+- **Fixed Agent-to-Canvas Disconnect (`hooks/capture.mjs`)**: Conversations starting with `USER_INPUT` / `USER_EXPLICIT` are now authoritatively treated as root conversations and can never be misattributed to their own child subagents via incoming `messages/*.json` replies.
+- **Fixed Fast-Edit Drops & Polling Lag (`sidecars/canvas/main.mjs`, `sidecars/canvas/app.js`)**: Preserved recently captured unplayed scenes for 15s even if `Stop` fires between polls, sped up polling (`350ms` active / `750ms` idle), prevented `Stop` from aborting in-flight edit playback, and synced `state.snappedSeq` on `playScene` completion to eliminate redundant finale flicker.
+- **Code Audit Hardening**: Fixed `String.prototype.replace` `$&` expansion hazard in `reconstructBeforeText`, guarded `scenes.jsonl` compaction to lock holders only, added readable `call_mcp_tool` activity labels, added a 2s TTL cache & cross-platform `path.relative()` traversal guard in `main.mjs`, and surfaced extension mount errors via `console.warn`.
+
 ## [1.0.0] - 2026-12-01
 
 ### Added

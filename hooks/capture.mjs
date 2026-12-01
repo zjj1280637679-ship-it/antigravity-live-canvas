@@ -84,7 +84,7 @@ function withFileLock(lockDir, fn) {
     }
   }
   try {
-    return fn();
+    return fn(acquired);
   } finally {
     if (acquired) {
       try { fs.rmdirSync(lockDir); } catch {}
@@ -186,15 +186,20 @@ function findDirectParentConvId(brainDir, convId) {
     }
   } catch {}
 
-  // 2. Transcript first line sender check
-  try {
-    const tp = path.join(sysDir, 'logs', 'transcript.jsonl');
-    if (fs.existsSync(tp)) {
+  // 2. Transcript first line check (authoritative once transcript exists!)
+  //    CRITICAL: A conversation whose L1 is USER_INPUT / USER_EXPLICIT is ALWAYS a root user conversation —
+  //    NEVER fall through to messages/*.json (which contains replies FROM child subagents!).
+  const tp = path.join(sysDir, 'logs', 'transcript.jsonl');
+  if (fs.existsSync(tp)) {
+    try {
       const fd = fs.openSync(tp, 'r');
       try {
         const buf = Buffer.alloc(2048);
         const bytes = fs.readSync(fd, buf, 0, 2048, 0);
         const firstLine = buf.subarray(0, bytes).toString('utf8').split('\n')[0] || '';
+        if (firstLine.includes('"USER_INPUT"') || firstLine.includes('"USER_EXPLICIT"') || firstLine.includes('<USER_REQUEST>')) {
+          return null;
+        }
         if (firstLine.includes('SYSTEM_MESSAGE') || firstLine.includes('sender=')) {
           const m = firstLine.match(/sender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
           if (m && m[1] && m[1] !== convId) return m[1];
@@ -202,11 +207,22 @@ function findDirectParentConvId(brainDir, convId) {
       } finally {
         fs.closeSync(fd);
       }
-    }
-  } catch {}
+      // Transcript exists with no parent sender on L1 -> treat as root
+      return null;
+    } catch {}
+  }
 
-  // 3. Fallback before transcript.jsonl flushes: inspect .system_generated/messages/*.json (earliest incoming message)
+  // 3. Fallback ONLY before transcript.jsonl exists (brand-new subagent before first flush):
+  //    Exclude any known child subagents listed under .system_generated/subagents
   try {
+    const childIds = new Set();
+    const subDir = path.join(sysDir, 'subagents');
+    if (fs.existsSync(subDir)) {
+      for (const f of fs.readdirSync(subDir)) {
+        const cm = f.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+        if (cm) childIds.add(cm[1].toLowerCase());
+      }
+    }
     const msgDir = path.join(sysDir, 'messages');
     if (fs.existsSync(msgDir)) {
       const files = fs.readdirSync(msgDir).filter((f) => f.endsWith('.json') && f !== 'read.json').slice(0, 4);
@@ -214,7 +230,7 @@ function findDirectParentConvId(brainDir, convId) {
         const txt = fs.readFileSync(path.join(msgDir, f), 'utf8').slice(0, 1024);
         const m = txt.match(/"sender(?:Id|ConversationId)?"\s*:\s*"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/i)
           || txt.match(/sender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
-        if (m && m[1] && m[1] !== convId) return m[1];
+        if (m && m[1] && m[1] !== convId && !childIds.has(m[1].toLowerCase())) return m[1];
       }
     }
   } catch {}
@@ -355,6 +371,18 @@ function describeToolActivity(toolName, args, cwd, hasError) {
       stage,
     };
   }
+  if (toolName === 'call_mcp_tool') {
+    const srv = String(args?.ServerName || '').trim();
+    const fn = String(args?.ToolName || '').trim();
+    const desc = srv && fn ? `${srv}/${fn}` : (fn || srv || 'MCP');
+    return {
+      phase: 'mcp',
+      tool: fn || toolName,
+      label: `工具 · ${shortText(desc, 24)}`,
+      detail: shortText(desc, 48),
+      stage,
+    };
+  }
   if (toolName.startsWith('mcp_')) {
     const shortMcp = toolName.replace(/^mcp_/, '').split('_').slice(-2).join('_');
     const q = args?.toolSummary || args?.query || '';
@@ -384,7 +412,7 @@ function reconstructBeforeText(toolName, args, afterText, cachedBefore) {
   const replacement = args?.Replacement ?? args?.ReplacementContent;
   if (typeof target === 'string' && typeof replacement === 'string' && typeof afterText === 'string') {
     if (replacement.length > 0 && afterText.includes(replacement)) {
-      return afterText.replace(replacement, target);
+      return afterText.replace(replacement, () => target);
     }
     if (replacement.length === 0 && target.length > 0) {
       return `${afterText}\n${target}`;
@@ -397,7 +425,7 @@ function reconstructBeforeText(toolName, args, afterText, cachedBefore) {
       const ch = args.ReplacementChunks[i];
       if (typeof ch?.TargetContent === 'string' && typeof ch?.ReplacementContent === 'string' && ch.ReplacementContent.length > 0) {
         if (cur.includes(ch.ReplacementContent)) {
-          cur = cur.replace(ch.ReplacementContent, ch.TargetContent);
+          cur = cur.replace(ch.ReplacementContent, () => ch.TargetContent);
         }
       }
     }
@@ -417,7 +445,7 @@ function buildInspectScene({ absolutePath, workspacePaths, toolName, text, args,
   const cleaned = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   const allLines = cleaned.split('\n');
   if (allLines.length > 1 && allLines[allLines.length - 1] === '') allLines.pop();
-  if (allLines.length === 0) return null;
+  if (allLines.length === 0 || allLines.every((l) => !l.trim())) return null;
 
   const startLine1 = Math.max(1, Number(args?.StartLine || 1));
   const startIdx = Math.min(Math.max(0, startLine1 - 1), Math.max(0, allLines.length - 1));
@@ -449,7 +477,7 @@ function appendSceneToJsonl(dataDir, scenesPath, scene) {
   fs.mkdirSync(dataDir, { recursive: true });
   const lockDir = path.join(dataDir, '.scenes.lock');
 
-  return withFileLock(lockDir, () => {
+  return withFileLock(lockDir, (lockAcquired) => {
     let nextSeq = 1;
     let fileSize = 0;
 
@@ -487,8 +515,8 @@ function appendSceneToJsonl(dataDir, scenesPath, scene) {
     const line = JSON.stringify(record) + '\n';
     fs.appendFileSync(scenesPath, line, 'utf8');
 
-    // Periodic compaction only when scenes.jsonl grows large
-    if (fileSize + line.length > COMPACT_THRESHOLD_BYTES) {
+    // Periodic compaction only when lock is held and scenes.jsonl grows large
+    if (lockAcquired && fileSize + line.length > COMPACT_THRESHOLD_BYTES) {
       try {
         const allLines = fs.readFileSync(scenesPath, 'utf8').split('\n').filter(Boolean);
         if (allLines.length > MAX_SCENES_STORED) {

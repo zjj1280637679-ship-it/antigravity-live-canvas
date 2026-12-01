@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="Antigravity Live Canvas Logo" width="84" height="84" />
+<img src="assets/logo.png" alt="Antigravity Live Canvas Logo" width="108" height="108" />
 
 # Antigravity Live Canvas（直播画布）
 
@@ -120,17 +120,18 @@ agy plugin install ./antigravity-live-canvas
 
 ## 内置零耦合子插件：`pet-stage-fx`（界宠剧场）
 
-`extensions/pet-stage-fx` 是基于 `window.LiveCanvasHost` 接口开发的官方参考子插件，内置 7 种纯 Canvas 2D 程序化绘制的界面宠物，可跟随 Agent 的编码、删改、阅读扫描、思考与校验动作实时编舞：
+`extensions/pet-stage-fx` 是基于 `window.LiveCanvasHost` 接口开发的官方参考子插件，内置 **8 种风格迥异的界面宠物**（7 种纯 Canvas 2D 程序化化身 + 全新 4 态透明精灵 **Gemini Neon** 特供版），可跟随 Agent 的编码、删改、阅读扫描、思考与工具执行动作实时编舞：
 
 | # | 角色名称 | 标识 ID | 招牌动作与特效 |
 | :-: | :--- | :--- | :--- |
 | 1 | **双子星芒 · Gemini** | `gemini` | 星浮光炮、星门跃迁与变猫彩蛋 |
-| 2 | **字符画巨鲸 · Whale** | `whale` | 虫洞鲸跃、字符水柱喷涌 |
-| 3 | **机械蜘蛛 · Spider IK** | `spider` | 8 足 2-Bone 逆运动学步态、悬丝织码 |
-| 4 | **神圣天使 · Seraph** | `angel` | 双翼滑翔、圣光光环铭刻赐写 |
-| 5 | **可爱橘猫 · Tabby** | `cat` | 桌宠抛物弹跳、落地挤压回弹与肉垫踩奶拍字 |
-| 6 | **幽灵骷髅 · Wraith** | `skeleton` | 幽浮瞬步、骨爪隔空刻蚀代码 |
-| 7 | **立体机动斥候 · ODM** | `odm` | 双锚钢索喷射、双刃高速斩修 |
+| 2 | **双子星 · Gemini Neon** | `gemini-neon` | 4 态透明精灵本体（`sideA`/`work`/`sideB`/`blackcat`）× 双侧浮游符阵绕面光束、2.5D 体素火花、中距变赛博黑猫跃迁与远距双星门折跃 |
+| 3 | **字符画巨鲸 · Whale** | `whale` | 虫洞鲸跃、字符水柱喷涌 |
+| 4 | **机械蜘蛛 · Spider IK** | `spider` | 8 足 2-Bone 逆运动学步态、悬丝织码 |
+| 5 | **神圣天使 · Seraph** | `angel` | 双翼滑翔、圣光光环铭刻赐写 |
+| 6 | **可爱橘猫 · Tabby** | `cat` | 桌宠抛物弹跳、落地挤压回弹与肉垫踩奶拍字 |
+| 7 | **幽灵骷髅 · Wraith** | `skeleton` | 幽浮瞬步、骨爪隔空刻蚀代码 |
+| 8 | **立体机动斥候 · ODM** | `odm` | 双锚钢索喷射、双刃高速斩修 |
 
 ### 切换纯净版画布（无任何宠物特效）
 

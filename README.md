@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="Antigravity Live Canvas Logo" width="84" height="84" />
+<img src="assets/logo.png" alt="Antigravity Live Canvas Logo" width="108" height="108" />
 
 # Antigravity Live Canvas
 
@@ -120,17 +120,18 @@ Click the rendered **`Live Canvas`** sidecar pill to open or toggle the auxiliar
 
 ## Bundled Zero-Coupling Sub-Plugin: `pet-stage-fx`
 
-`extensions/pet-stage-fx` is a completely decoupled reference extension demonstrating the `window.LiveCanvasHost` API. All 7 characters are rendered procedurally via Canvas 2D and choreographed to agent events (typing, deleting, scanning files, thinking, and verifying):
+`extensions/pet-stage-fx` is a completely decoupled reference extension demonstrating the `window.LiveCanvasHost` API. It ships **8 selectable avatars** (7 procedural Canvas 2D pets + the flagship 4-state transparent sprite **Gemini Neon** pet) choreographed to live agent events (typing, deleting, scanning files, thinking, and running tools):
 
 | # | Character | ID | Signature Choreography |
 | :-: | :--- | :--- | :--- |
 | 1 | **Gemini · 双子星芒** | `gemini` | Floating starlight familiar, beam casting, cat/star-gate teleportation |
-| 2 | **ASCII Whale · 字符巨鲸** | `whale` | Wormhole breach jumps and cascading character water spouts |
-| 3 | **Mech Spider · 机械蜘蛛 IK** | `spider` | 8-leg 2-bone inverse kinematics with suspended silk weaving |
-| 4 | **Seraph · 神圣天使** | `angel` | Gliding wings with radiant halo inscription trails |
-| 5 | **Tabby Cat · 可爱橘猫** | `cat` | Parabolic desktop-pet hops with squash-and-stretch paw kneading |
-| 6 | **Wraith · 幽灵骷髅** | `skeleton` | Phase-blinking wraith with spectral bone-claw carving |
-| 7 | **ODM Scout · 立体机动斥候** | `odm` | Dual-anchor grapple wires with high-speed twin-blade slashes |
+| 2 | **Gemini Neon · 双子星 Neon** | `gemini-neon` | 4-state transparent sprite (`sideA`/`work`/`sideB`/`blackcat`), twin side-array Bézier rune beams, 2.5D voxel sparks, cyber black-cat leap & twin star-portals |
+| 3 | **ASCII Whale · 字符巨鲸** | `whale` | Wormhole breach jumps and cascading character water spouts |
+| 4 | **Mech Spider · 机械蜘蛛 IK** | `spider` | 8-leg 2-bone inverse kinematics with suspended silk weaving |
+| 5 | **Seraph · 神圣天使** | `angel` | Gliding wings with radiant halo inscription trails |
+| 6 | **Tabby Cat · 可爱橘猫** | `cat` | Parabolic desktop-pet hops with squash-and-stretch paw kneading |
+| 7 | **Wraith · 幽灵骷髅** | `skeleton` | Phase-blinking wraith with spectral bone-claw carving |
+| 8 | **ODM Scout · 立体机动斥候** | `odm` | Dual-anchor grapple wires with high-speed twin-blade slashes |
 
 ### Running Pure Live Canvas (Without Pets)
 

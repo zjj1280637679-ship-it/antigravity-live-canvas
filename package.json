@@ -1,7 +1,7 @@
 {
   "name": "antigravity-live-canvas",
-  "version": "1.0.0",
-  "description": "Zero-dependency upward reverse-waterfall attention sliding-window sidecar canvas plugin for Google Antigravity, with a decoupled extension host and 7-pet showcase pack.",
+  "version": "1.1.0",
+  "description": "Zero-dependency upward reverse-waterfall attention sliding-window sidecar canvas plugin for Google Antigravity, with a decoupled extension host and 8-pet showcase pack.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "zjj1280637679-ship-it <https://github.com/zjj1280637679-ship-it>",

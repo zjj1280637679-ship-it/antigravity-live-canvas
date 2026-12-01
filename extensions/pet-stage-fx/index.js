@@ -305,6 +305,7 @@
               time: rt.time,
               mode: rt.mode,
               casting: rt.casting,
+              activityPhase: rt.activityPhase || '',
               target: rt.target,
               anchor: rt.anchor,
               viewport: { width: vw, height: vh },
@@ -473,6 +474,7 @@
         stopDemo();
         const pet = ensurePetSpawned(Boolean(ev?.wasStandby));
         if (!pet) return;
+        if (!ev?.isInspect) rt.activityPhase = '';
         rt.mode = 'seek';
         rt.casting = false;
         const m = ev?.previewSlot ? api.measureSlot(ev.previewSlot) : null;

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SidecarApp, Response } from 'sidecar_sdk';
 
@@ -39,8 +39,16 @@ function resolveExtensionRoots() {
   return [...new Set(roots)];
 }
 
-// Generic plugin-of-a-plugin discovery: scans enabled sub-plugins declaring extension.json
-function discoverExtensions() {
+// Generic plugin-of-a-plugin discovery with short TTL cache (avoids repeated dir scans during asset bursts)
+const EXT_CACHE_TTL_MS = 2000;
+let extCacheMap = null;
+let extCacheAt = 0;
+
+function discoverExtensions(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && extCacheMap && now - extCacheAt < EXT_CACHE_TTL_MS) {
+    return extCacheMap;
+  }
   const found = new Map();
   for (const root of resolveExtensionRoots()) {
     if (!existsSync(root)) continue;
@@ -77,6 +85,8 @@ function discoverExtensions() {
       }
     }
   }
+  extCacheMap = found;
+  extCacheAt = now;
   return found;
 }
 
@@ -189,6 +199,9 @@ function evaluateAgentLifecycle(scopeConv, latestScene) {
       if (now - updatedAt <= STALE_RUNNING_MS) {
         return { agentActive: true, agentStatus: 'running', stoppedAt: null, activity };
       }
+      if (latestSceneTs > updatedAt && now - latestSceneTs <= UNTRACKED_ACTIVE_MS) {
+        return { agentActive: true, agentStatus: 'inferred_active', stoppedAt: null, activity };
+      }
       return { agentActive: false, agentStatus: 'idle_timeout', stoppedAt: updatedAt, activity: null };
     }
   }
@@ -220,7 +233,7 @@ for (const [route, [file, contentType]] of Object.entries(STATIC)) {
 app.api(
   '/api/extensions',
   () => {
-    const map = discoverExtensions();
+    const map = discoverExtensions(true);
     const list = [];
     for (const ext of map.values()) {
       list.push({
@@ -254,7 +267,8 @@ app.api(
       return new Response('Extension Not Found', { status: 404, contentType: 'text/plain', headers: NO_CACHE });
     }
     const target = resolve(ext.dir, rel);
-    if (!target.startsWith(ext.dir + sep) || !existsSync(target)) {
+    const relCheck = relative(ext.dir, target);
+    if (!relCheck || relCheck.startsWith('..') || isAbsolute(relCheck) || !existsSync(target) || statSync(target).isDirectory()) {
       return new Response('Not Found', { status: 404, contentType: 'text/plain', headers: NO_CACHE });
     }
     const mime = EXT_MIME[extname(target).toLowerCase()] || 'application/octet-stream';
@@ -289,9 +303,11 @@ app.api(
     const latestSeq = latestScene ? latestScene.seq : 0;
     const lifecycle = evaluateAgentLifecycle(scopeConv, latestScene);
 
-    const fresh = lifecycle.agentActive
-      ? (afterSeq > 0 ? pool.filter((s) => s.seq > afterSeq).slice(-12) : pool.slice(-1))
-      : [];
+    const now = Date.now();
+    const recentUnplayed = afterSeq > 0
+      ? pool.filter((s) => s.seq > afterSeq && (lifecycle.agentActive || now - (Number(s.timestamp) || 0) <= 15_000)).slice(-12)
+      : (lifecycle.agentActive ? pool.slice(-1) : []);
+    const fresh = recentUnplayed;
 
     return new Response(
       JSON.stringify({
