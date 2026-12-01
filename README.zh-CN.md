@@ -152,6 +152,18 @@ agy plugin install ./antigravity-live-canvas
 
 ---
 
+## Gemini 精致模组素材包（`materials/gemini-refined-module/`）
+
+如果你想基于 `window.LiveCanvasHost` 打造精灵贴图或 Live2D 级扩展，本仓库还独立收录了源自 `codespider-studio` 的 **[Gemini 精致模组素材与参考引擎包](materials/gemini-refined-module/README.md)**（与主插件运行态完全物理隔离）：
+
+- **Classic 经典版 & Gemini Neon 特供版全套精灵**：透明底四态 PNG、循环展示 GIF、命中/卖萌致歉情绪立绘，以及 **Live2D 三层单眼追踪贴图**（眼白 + 虹膜 + 眼眶遮罩）。
+- **参考 TypeScript 引擎与绿幕抠图管线**：含 `geminiEditions.ts`、`geminiSprites.ts`、`spriteChromaKey.ts`、`neonConceptDirector.ts`、`neonConceptRenderer.ts` 及自动化精灵/GIF 构建脚本。
+- **完整技术白皮书与生图指南**：收录 [`GEMINI_NEON_CONCEPT_TECH_SPEC.md`](materials/gemini-refined-module/docs/GEMINI_NEON_CONCEPT_TECH_SPEC.md) 及 7 张视觉锁参考帧。
+
+> 协议边界说明请参阅 [`materials/gemini-refined-module/ATTRIBUTION.md`](materials/gemini-refined-module/ATTRIBUTION.md)（源码与文档采用 Apache-2.0；二创角色视觉参考图与衍生精灵采用 CC BY-NC-SA 4.0 非商用署名共享）。
+
+---
+
 ## 本地测试与插件校验
 
 运行零依赖 Node 内置测试套件（含全仓语法检查、清单合规检查、**父子插件零耦合守卫**、**隐私路径防泄露守卫**、Patience Diff 与 6 路并发 Hook 压力测试）：

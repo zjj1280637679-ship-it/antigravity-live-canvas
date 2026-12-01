@@ -8,3 +8,9 @@ The bundled zero-coupling extension `extensions/pet-stage-fx` draws
 conceptual inspiration from the author's original `codespider-studio`
 character concepts and renders all 7 avatars purely procedurally via
 HTML5 Canvas 2D with no third-party visual assets.
+
+The standalone asset archive under `materials/gemini-refined-module/`
+contains visual character reference frames and derivative sprites
+attributed to "THE STAR / THE TWIN / THE CAT" (ZipZipPipe et al.)
+under CC BY-NC-SA 4.0 (non-commercial reference use). See
+`materials/gemini-refined-module/ATTRIBUTION.md` for full details.

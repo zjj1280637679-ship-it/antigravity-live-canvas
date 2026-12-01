@@ -152,6 +152,18 @@ Or point `LIVE_CANVAS_EXTENSIONS_DIR` to a custom directory. See [docs/EXTENSION
 
 ---
 
+## Gemini Refined Module Asset Pack (`materials/gemini-refined-module/`)
+
+Looking to build a sprite-backed or hybrid Live2D extension? This repository also includes the standalone **[Gemini Refined Module Asset Pack](materials/gemini-refined-module/README.md)** from `codespider-studio` (strictly decoupled from the plugin runtime):
+
+- **Classic & Gemini Neon Editions**: Transparent PNGs, looping GIFs, emotional takeover portraits, and 3-layer Live2D eye-tracking rigs (`sclera` + `iris` + `socket_mask`).
+- **Reference TypeScript Engine & Chroma-Key Pipeline**: `geminiEditions.ts`, `geminiSprites.ts`, `spriteChromaKey.ts`, `neonConceptDirector.ts`, `neonConceptRenderer.ts`, and automated sprite/GIF builders.
+- **Tech Specs & Prompt Guides**: Complete architectural write-up ([`GEMINI_NEON_CONCEPT_TECH_SPEC.md`](materials/gemini-refined-module/docs/GEMINI_NEON_CONCEPT_TECH_SPEC.md)) and visual-lock reference frames.
+
+> See [`materials/gemini-refined-module/ATTRIBUTION.md`](materials/gemini-refined-module/ATTRIBUTION.md) for the clear dual-license boundary (code/specs under Apache-2.0; community fan-art character assets under CC BY-NC-SA 4.0).
+
+---
+
 ## Verification & Testing
 
 Run the zero-dependency built-in Node test suite (syntax checks, manifest schema checks, zero-coupling guard, privacy leak guard, Patience diff verification, and 6-way parallel hook stress test):
