@@ -866,7 +866,11 @@ test('create-pet skill scripts validate and install Codex 1536x2288 custom atlas
           '--name', 'Smoke Sprite',
           '--data-dir', dataDir,
         ],
-        { encoding: 'utf8', stdio: 'pipe' }
+        {
+          encoding: 'utf8',
+          stdio: 'pipe',
+          env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+        }
       );
       const parsed = JSON.parse(out);
       assert.equal(parsed.ok, true);
