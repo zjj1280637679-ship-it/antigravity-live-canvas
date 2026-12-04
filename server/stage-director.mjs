@@ -1,3 +1,5 @@
+import { isSensitivePath } from './privacy-hygiene.mjs';
+
 function basenameOf(p) {
   const norm = String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
   const idx = norm.lastIndexOf('/');
@@ -69,6 +71,7 @@ const DOC_EXTS = new Set(['.md', '.mdx', '.markdown', '.txt', '.rst', '.adoc']);
 
 export function shouldIgnorePath(filePath, dataDir = '') {
   if (!filePath || typeof filePath !== 'string') return true;
+  if (isSensitivePath(filePath)) return true;
   const norm = filePath.replace(/\\/g, '/');
   if (dataDir) {
     const normData = dataDir.replace(/\\/g, '/').replace(/\/+$/, '');

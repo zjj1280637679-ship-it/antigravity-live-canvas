@@ -5,8 +5,9 @@
   const { drawCurvedBeam } = reg.draw;
 
   // 5. 可爱橘猫 · Desktop-Pet Tabby Cat (Parabolic hopping + Squash-and-Stretch landing + Kneading paws!)
-  reg.register({
+  (reg.registerEngine || reg.register)({
     id: 'cat',
+    category: 'creature',
     name: '可爱橘猫 · Tabby',
     shortName: '橘猫',
     tagline: '抛物弹跳 · 肉垫踩奶拍字',

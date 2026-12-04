@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildTheatricalScene, capLineDisplay, detectFileKindAndLang, shouldIgnorePath, toDisplayPath } from '../server/stage-director.mjs';
+import { pruneCacheDir, redactSecrets } from '../server/privacy-hygiene.mjs';
 
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_SCENES_STORED = 360;
@@ -47,6 +49,7 @@ const DELEGATE_TOOLS = new Set([
   'swarm',
   'run_workflow',
   'define_subagent',
+  'manage_subagents',
 ]);
 
 const WEB_TOOLS = new Set([
@@ -55,11 +58,27 @@ const WEB_TOOLS = new Set([
   'open_browser_url',
 ]);
 
-// Lightweight cross-process directory lock with stale-lock recovery (prevents Windows parallel rename races!)
-function withFileLock(lockDir, fn) {
-  const deadline = Date.now() + 320;
+// Zero-CPU-spin synchronous sleep via Atomics.wait (eliminates WR-03 busy-wait CPU burn)
+const SYNC_SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
+const LOCK_RETRY_DELAYS_MS = [6, 8, 10, 12, 14, 16, 18, 20]; // bounded <= 20ms per step
+const RENAME_RETRY_DELAYS_MS = [6, 10, 14, 20];              // bounded <= 20ms per step, <= 50ms total
+
+function sleepSyncMs(delayMs) {
+  const bounded = Math.max(1, Math.min(20, Math.floor(Number(delayMs) || 1)));
+  Atomics.wait(SYNC_SLEEP_BUFFER, 0, 0, bounded);
+}
+
+// Strict cross-process directory lock with stale-lock recovery:
+// NEVER executes fn() when lock acquisition times out (eliminates unlocked concurrent writes).
+export function withFileLock(lockDir, fn, opts = {}) {
+  const maxRetries = Number.isInteger(opts.maxRetries) && opts.maxRetries >= 0
+    ? Math.min(opts.maxRetries, LOCK_RETRY_DELAYS_MS.length)
+    : LOCK_RETRY_DELAYS_MS.length;
+  const staleMs = Number.isFinite(Number(opts.staleMs)) && Number(opts.staleMs) > 0
+    ? Number(opts.staleMs)
+    : 4000;
   let acquired = false;
-  while (Date.now() < deadline) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       fs.mkdirSync(lockDir);
       acquired = true;
@@ -68,57 +87,82 @@ function withFileLock(lockDir, fn) {
       if (err && err.code === 'EEXIST') {
         try {
           const st = fs.statSync(lockDir);
-          if (Date.now() - st.mtimeMs > 4000) {
+          if (Date.now() - st.mtimeMs > staleMs) {
             fs.rmdirSync(lockDir);
             continue;
           }
         } catch {
           // ignore
         }
-        // Brief synchronous spin (4ms)
-        const waitUntil = Date.now() + 4;
-        while (Date.now() < waitUntil) { /* busy wait 4ms */ }
+        if (attempt < maxRetries) {
+          sleepSyncMs(LOCK_RETRY_DELAYS_MS[attempt]);
+        }
       } else {
         break;
       }
     }
   }
+  if (!acquired) {
+    return { acquired: false, value: null };
+  }
   try {
-    return fn(acquired);
+    return { acquired: true, value: fn(true) };
   } finally {
-    if (acquired) {
-      try { fs.rmdirSync(lockDir); } catch {}
+    try { fs.rmdirSync(lockDir); } catch {}
+  }
+}
+
+function safeWriteTextAtomic(filePath, payload) {
+  const tmpPath = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+  fs.writeFileSync(tmpPath, payload, 'utf8');
+  for (let attempt = 0; attempt < RENAME_RETRY_DELAYS_MS.length; attempt++) {
+    try {
+      fs.renameSync(tmpPath, filePath);
+      return true;
+    } catch {
+      sleepSyncMs(RENAME_RETRY_DELAYS_MS[attempt]);
     }
   }
+  try { fs.unlinkSync(tmpPath); } catch {}
+  return false;
 }
 
 function safeWriteJsonAtomic(filePath, obj) {
-  const tmpPath = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2, 6)}.tmp`;
-  const payload = JSON.stringify(obj, null, 2);
-  fs.writeFileSync(tmpPath, payload, 'utf8');
-  for (let attempt = 0; attempt < 4; attempt++) {
-    try {
-      fs.renameSync(tmpPath, filePath);
-      return;
-    } catch {
-      const waitUntil = Date.now() + 8 * (attempt + 1);
-      while (Date.now() < waitUntil) { /* retry Windows EPERM/EBUSY */ }
-    }
-  }
+  return safeWriteTextAtomic(filePath, JSON.stringify(obj, null, 2));
+}
+
+function writeRedactedCacheFile(cacheDir, cachePath, rawText) {
   try {
-    fs.writeFileSync(filePath, payload, 'utf8');
-  } finally {
-    try { fs.unlinkSync(tmpPath); } catch {}
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const sanitized = redactSecrets(rawText);
+    safeWriteTextAtomic(cachePath, sanitized);
+    pruneCacheDir(cacheDir);
+  } catch {
+    // non-fatal for hook
   }
 }
 
-function updateTurnState(dataDir, rootConvId, patch) {
-  if (!rootConvId) return;
+function sanitizePatchForTurnState(patch) {
+  if (!patch || typeof patch !== 'object') return {};
+  const next = { ...patch };
+  if (next.activity && typeof next.activity === 'object') {
+    next.activity = {
+      ...next.activity,
+      ...(typeof next.activity.label === 'string' ? { label: redactSecrets(next.activity.label) } : {}),
+      ...(typeof next.activity.detail === 'string' ? { detail: redactSecrets(next.activity.detail) } : {}),
+    };
+  }
+  return next;
+}
+
+export function updateTurnState(dataDir, rootConvId, patch) {
+  if (!rootConvId) return false;
   fs.mkdirSync(dataDir, { recursive: true });
   const statePath = path.join(dataDir, 'turn_state.json');
   const lockDir = path.join(dataDir, '.turn_state.lock');
+  const cleanPatch = sanitizePatchForTurnState(patch);
 
-  withFileLock(lockDir, () => {
+  const lockRes = withFileLock(lockDir, () => {
     let map = {};
     if (fs.existsSync(statePath)) {
       try {
@@ -134,7 +178,7 @@ function updateTurnState(dataDir, rootConvId, patch) {
     const prev = (map[rootConvId] && typeof map[rootConvId] === 'object') ? map[rootConvId] : {};
     map[rootConvId] = {
       ...prev,
-      ...patch,
+      ...cleanPatch,
       updatedAt: Date.now(),
     };
 
@@ -145,7 +189,9 @@ function updateTurnState(dataDir, rootConvId, patch) {
     }
 
     safeWriteJsonAtomic(statePath, map);
+    return true;
   });
+  return Boolean(lockRes.acquired && lockRes.value);
 }
 
 function resolveBrainDir(dataDir, transcriptPath = '') {
@@ -383,14 +429,52 @@ function describeToolActivity(toolName, args, cwd, hasError) {
       stage,
     };
   }
-  if (toolName.startsWith('mcp_')) {
+  if (toolName.startsWith('mcp_') || toolName === 'list_resources' || toolName === 'read_resource') {
     const shortMcp = toolName.replace(/^mcp_/, '').split('_').slice(-2).join('_');
-    const q = args?.toolSummary || args?.query || '';
+    const q = args?.toolSummary || args?.query || args?.ServerName || args?.Uri || '';
     return {
       phase: 'mcp',
       tool: toolName,
       label: q ? `工具 · ${shortText(q, 22)}` : `工具 · ${shortText(shortMcp, 22)}`,
       detail: shortText(q || shortMcp, 44),
+      stage,
+    };
+  }
+  if (toolName === 'update_focus') {
+    const f = String(args?.focus || '').trim();
+    return {
+      phase: 'thinking',
+      tool: toolName,
+      label: f ? shortText(f, 28) : '更新焦点状态',
+      detail: shortText(f, 52),
+      stage,
+    };
+  }
+  if (toolName === 'update_steps') {
+    const steps = Array.isArray(args?.steps) ? args.steps : [];
+    const active = steps.find((s) => s?.status === 'in_progress');
+    const doneCount = steps.filter((s) => s?.status === 'done').length;
+    return {
+      phase: 'thinking',
+      tool: toolName,
+      label: active?.title ? `进度 · ${shortText(active.title, 22)}` : `清单 · ${doneCount}/${steps.length}`,
+      detail: active?.title ? shortText(active.title, 48) : `${doneCount}/${steps.length}`,
+      stage,
+    };
+  }
+  if (toolName === 'ask_question') {
+    return { phase: 'thinking', tool: toolName, label: '等待确认', detail: 'ask_question', stage };
+  }
+  if (toolName === 'schedule') {
+    return { phase: 'thinking', tool: toolName, label: '配置定时任务', detail: String(args?.CronExpression || args?.DurationSeconds || ''), stage };
+  }
+  if (toolName === 'search_marketplace' || toolName === 'list_plugin_accounts') {
+    const q = Array.isArray(args?.queries) ? args.queries.join(', ') : '';
+    return {
+      phase: 'browsing',
+      tool: toolName,
+      label: q ? `插件 · ${shortText(q, 24)}` : '插件检查',
+      detail: shortText(q || toolName, 44),
       stage,
     };
   }
@@ -442,7 +526,7 @@ function reconstructBeforeText(toolName, args, afterText, cachedBefore) {
 }
 
 function buildInspectScene({ absolutePath, workspacePaths, toolName, text, args, stepIdx, conversationId }) {
-  const cleaned = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  const cleaned = redactSecrets(String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'));
   const allLines = cleaned.split('\n');
   if (allLines.length > 1 && allLines[allLines.length - 1] === '') allLines.pop();
   if (allLines.length === 0 || allLines.every((l) => !l.trim())) return null;
@@ -472,12 +556,30 @@ function buildInspectScene({ absolutePath, workspacePaths, toolName, text, args,
   };
 }
 
-// Lock-safe O_APPEND scene writer — zero lost scenes under parallel tool calls on Windows!
-function appendSceneToJsonl(dataDir, scenesPath, scene) {
+function sanitizeSceneForStorage(scene) {
+  if (!scene || typeof scene !== 'object') return scene;
+  return {
+    ...scene,
+    ...(typeof scene.summary === 'string' ? { summary: redactSecrets(scene.summary) } : {}),
+    ...(Array.isArray(scene.beforeLines) ? { beforeLines: scene.beforeLines.map((l) => redactSecrets(l)) } : {}),
+    ...(Array.isArray(scene.afterLines) ? { afterLines: scene.afterLines.map((l) => redactSecrets(l)) } : {}),
+  };
+}
+
+// Strict lock-guarded O_APPEND scene writer with redaction & rotation — never writes unlocked!
+export function appendSceneToJsonl(dataDir, scenesPath, scene) {
   fs.mkdirSync(dataDir, { recursive: true });
   const lockDir = path.join(dataDir, '.scenes.lock');
+  const maxScenes = Math.max(
+    1,
+    Math.floor(Number(process.env.LIVE_CANVAS_MAX_SCENES || MAX_SCENES_STORED) || MAX_SCENES_STORED)
+  );
+  const compactThresholdBytes = Math.max(
+    1024,
+    Math.floor(Number(process.env.LIVE_CANVAS_COMPACT_BYTES || COMPACT_THRESHOLD_BYTES) || COMPACT_THRESHOLD_BYTES)
+  );
 
-  return withFileLock(lockDir, (lockAcquired) => {
+  const lockRes = withFileLock(lockDir, () => {
     let nextSeq = 1;
     let fileSize = 0;
 
@@ -511,49 +613,69 @@ function appendSceneToJsonl(dataDir, scenesPath, scene) {
       }
     }
 
-    const record = { seq: nextSeq, ...scene };
+    const sanitizedScene = sanitizeSceneForStorage(scene);
+    const record = { seq: nextSeq, ...sanitizedScene };
     const line = JSON.stringify(record) + '\n';
     fs.appendFileSync(scenesPath, line, 'utf8');
 
-    // Periodic compaction only when lock is held and scenes.jsonl grows large
-    if (lockAcquired && fileSize + line.length > COMPACT_THRESHOLD_BYTES) {
+    // Rotate/compact when exceeding byte budget or scene count cap
+    if (fileSize + line.length > compactThresholdBytes || nextSeq > maxScenes) {
       try {
         const allLines = fs.readFileSync(scenesPath, 'utf8').split('\n').filter(Boolean);
-        if (allLines.length > MAX_SCENES_STORED) {
-          const kept = allLines.slice(-MAX_SCENES_STORED).join('\n') + '\n';
-          const tmp = `${scenesPath}.${process.pid}.compact.tmp`;
-          fs.writeFileSync(tmp, kept, 'utf8');
-          try {
-            fs.renameSync(tmp, scenesPath);
-          } catch {
-            fs.writeFileSync(scenesPath, kept, 'utf8');
-            try { fs.unlinkSync(tmp); } catch {}
-          }
+        if (allLines.length > maxScenes || fileSize + line.length > compactThresholdBytes) {
+          const kept = allLines.slice(-maxScenes).join('\n') + '\n';
+          safeWriteTextAtomic(scenesPath, kept);
         }
       } catch {}
     }
 
     return record;
   });
+
+  return lockRes.acquired ? lockRes.value : null;
 }
 
 function main() {
+  let stdoutJson = '{}';
   try {
     const raw = readStdinUtf8().trim();
-    if (!raw) return;
+    if (!raw) return stdoutJson;
 
     const payload = JSON.parse(raw);
     const dataDir = process.env.PLUGIN_DATA || path.resolve(process.env.PLUGIN_ROOT || '.', '.data');
     const hookEvent = String(payload?.hookEventName || 'PostToolUse');
     const convId = String(payload?.conversationId || '');
-    const rootConversationId = resolveRootConversationId(convId, dataDir, payload?.transcriptPath || '') || convId;
+    const transcriptPath = typeof payload?.transcriptPath === 'string' ? payload.transcriptPath : '';
+    const workspacePaths = Array.isArray(payload?.workspacePaths)
+      ? payload.workspacePaths.filter((p) => typeof p === 'string' && p.length > 0)
+      : (payload?.cwd ? [payload.cwd] : []);
+    const rootConversationId = resolveRootConversationId(convId, dataDir, transcriptPath) || convId;
     const now = Date.now();
+    const rootMetaPatch = {};
+    if (!convId || convId === rootConversationId) {
+      if (transcriptPath) rootMetaPatch.transcriptPath = transcriptPath;
+      if (workspacePaths.length > 0) rootMetaPatch.workspacePaths = workspacePaths;
+    }
+
+    // 0. SessionStart -> record transcriptPath & workspacePaths once per session
+    if (hookEvent === 'SessionStart') {
+      stdoutJson = '{"injectSteps":[]}';
+      if (rootConversationId) {
+        updateTurnState(dataDir, rootConversationId, {
+          ...rootMetaPatch,
+          lastEvent: 'SessionStart',
+          lastConvId: convId,
+        });
+      }
+      return stdoutJson;
+    }
 
     // 1. PreInvocation -> AI is thinking / planning next move
     if (hookEvent === 'PreInvocation') {
       if (rootConversationId) {
         const invNum = Number(payload?.invocationNum || 0);
         updateTurnState(dataDir, rootConversationId, {
+          ...rootMetaPatch,
           status: 'running',
           lastEvent: 'PreInvocation',
           lastConvId: convId,
@@ -568,19 +690,20 @@ function main() {
           },
         });
       }
-      return;
+      return stdoutJson;
     }
 
     // 2. PostInvocation -> keep heartbeat fresh between tool rounds
     if (hookEvent === 'PostInvocation') {
       if (rootConversationId) {
         updateTurnState(dataDir, rootConversationId, {
+          ...rootMetaPatch,
           status: 'running',
           lastEvent: 'PostInvocation',
           lastConvId: convId,
         });
       }
-      return;
+      return stdoutJson;
     }
 
     // 3. Stop -> mark stopped when the ROOT conversation terminates
@@ -588,6 +711,7 @@ function main() {
       if (rootConversationId) {
         if (!convId || convId === rootConversationId) {
           updateTurnState(dataDir, rootConversationId, {
+            ...rootMetaPatch,
             status: 'stopped',
             stoppedAt: now,
             lastEvent: 'Stop',
@@ -610,7 +734,7 @@ function main() {
           });
         }
       }
-      return;
+      return stdoutJson;
     }
 
     // 4. PostToolUse (matcher: "*") -> capture EVERY tool's activity telemetry + file scenes
@@ -625,6 +749,7 @@ function main() {
 
     if (rootConversationId) {
       updateTurnState(dataDir, rootConversationId, {
+        ...rootMetaPatch,
         status: 'running',
         lastEvent: 'PostToolUse',
         lastConvId: convId,
@@ -632,24 +757,24 @@ function main() {
       });
     }
 
-    if (hasError) return; // Activity already recorded error state; don't stage failed edit diffs
+    if (hasError) return stdoutJson; // Activity already recorded error state; don't stage failed edit diffs
 
     const isRead = READ_TOOLS.has(toolName);
     const isEdit = EDIT_TOOLS.has(toolName);
-    if (!isRead && !isEdit) return;
+    if (!isRead && !isEdit) return stdoutJson;
 
     const targetPath = extractTargetPath(args, payload.cwd);
-    if (!targetPath || shouldIgnorePath(targetPath, dataDir)) return;
+    if (!targetPath || shouldIgnorePath(targetPath, dataDir)) return stdoutJson;
 
     const cacheDir = path.join(dataDir, 'cache');
     fs.mkdirSync(cacheDir, { recursive: true });
     const cachePath = cacheFileFor(cacheDir, targetPath);
 
-    // Reading files: prime diff cache AND emit lightweight 'inspect' scene for idle/scanning stage!
+    // Reading files: prime redacted LRU cache AND emit lightweight redacted 'inspect' scene!
     if (isRead) {
       const current = safeReadUtf8(targetPath);
       if (current !== null) {
-        try { fs.writeFileSync(cachePath, current, 'utf8'); } catch {}
+        writeRedactedCacheFile(cacheDir, cachePath, current);
         const inspectScene = buildInspectScene({
           absolutePath: targetPath,
           workspacePaths: payload.workspacePaths || (payload.cwd ? [payload.cwd] : []),
@@ -664,6 +789,7 @@ function main() {
           const saved = appendSceneToJsonl(dataDir, scenesPath, { ...inspectScene, rootConversationId });
           if (rootConversationId && saved) {
             updateTurnState(dataDir, rootConversationId, {
+              ...rootMetaPatch,
               status: 'running',
               lastEvent: 'InspectCaptured',
               lastSceneSeq: saved.seq,
@@ -673,41 +799,44 @@ function main() {
           }
         }
       }
-      return;
+      return stdoutJson;
     }
 
-    // File modification tools -> build full theatrical diff scene
+    // File modification tools -> build full theatrical diff scene (redacted before cache & scene write)
     const afterText = safeReadUtf8(targetPath);
-    if (afterText === null) return;
+    if (afterText === null) return stdoutJson;
 
     let cachedBefore = null;
     if (fs.existsSync(cachePath)) {
       try {
         cachedBefore = fs.readFileSync(cachePath, 'utf8');
+        const touch = new Date();
+        try { fs.utimesSync(cachePath, touch, touch); } catch {}
       } catch {
         cachedBefore = null;
       }
     }
 
     const beforeText = reconstructBeforeText(toolName, args, afterText, cachedBefore);
-    try { fs.writeFileSync(cachePath, afterText, 'utf8'); } catch {}
+    writeRedactedCacheFile(cacheDir, cachePath, afterText);
 
     const scene = buildTheatricalScene({
       absolutePath: targetPath,
       workspacePaths: payload.workspacePaths || (payload.cwd ? [payload.cwd] : []),
       toolName,
-      beforeText,
-      afterText,
+      beforeText: redactSecrets(beforeText),
+      afterText: redactSecrets(afterText),
       stepIdx: payload.stepIdx,
       conversationId: payload.conversationId,
     });
 
-    if (!scene) return;
+    if (!scene) return stdoutJson;
 
     const scenesPath = path.join(dataDir, 'scenes.jsonl');
     const saved = appendSceneToJsonl(dataDir, scenesPath, { ...scene, sceneType: 'edit', rootConversationId });
     if (rootConversationId && saved) {
       updateTurnState(dataDir, rootConversationId, {
+        ...rootMetaPatch,
         status: 'running',
         lastEvent: 'SceneCaptured',
         lastSceneSeq: saved.seq,
@@ -718,7 +847,10 @@ function main() {
   } catch {
     // Hooks must NEVER break the agent loop
   }
+  return stdoutJson;
 }
 
-main();
-process.stdout.write('{}');
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  process.stdout.write(main());
+}

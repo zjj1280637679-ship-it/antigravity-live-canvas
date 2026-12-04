@@ -1,7 +1,8 @@
 (() => {
-  // Extensible Pet Character Registry & Pure Canvas Drawing Helpers
+  // Extensible Pet Character Registry (5 Art Classes -> Default + Extension Variants) & Pure Canvas Drawing Helpers
   // Third-party pet scripts can also register new archetypes via window.LiveCanvasPetRegistry.register(def)
   const pets = new Map();
+  const engines = new Map();
   const order = [];
   const listeners = new Set();
 
@@ -163,20 +164,184 @@
     };
   }
 
+  const CATEGORIES = [
+    { id: 'art-class', label: '五大美术大类 · 5 ART CLASSES' },
+    { id: 'custom',    label: '自制精灵 · CUSTOM' },
+  ];
+
+  const CANONICAL_DEFAULTS = {
+    'sprite-hero': 'gemini-neon',
+    arthropod: 'prism',
+    'glyph-blueprint': 'whale',
+    'fantasy-actor': 'odm',
+    'stylized-craft': 'ink',
+  };
+
+  const ARTHROPOD_VARIANTS = new Set(['prism', 'carbon', 'centipede', 'walknet', 'limbo']);
+
+  function pickValidVariant(classId, candidate) {
+    const def = pets.get(classId);
+    if (def && Array.isArray(def.variants) && def.variants.length > 0) {
+      if (candidate && def.variants.some((v) => v.id === candidate)) return candidate;
+      if (def.defaultVariant && def.variants.some((v) => v.id === def.defaultVariant)) return def.defaultVariant;
+      return def.variants[0].id;
+    }
+    return candidate || CANONICAL_DEFAULTS[classId] || '';
+  }
+
+  /**
+   * Resolves any canonical Art Class ID, custom bundle ID, or legacy v1/v2 pet ID into
+   * `{ id, variant }` matching the 5-Art-Class × 22-Object taxonomy.
+   * Returns `null` if `rawId` is unrecognized.
+   */
+  function resolveAlias(rawId, rawVariant = '') {
+    if (typeof rawId !== 'string') return null;
+    const id = rawId.trim();
+    if (!id) return null;
+    const v = typeof rawVariant === 'string' ? rawVariant.trim() : '';
+
+    if (id === 'off') return { id: 'off', variant: '' };
+
+    // Legacy & cross-surface aliases (exact canonical contract)
+    switch (id) {
+      case 'gemini-neon':
+        return { id: 'sprite-hero', variant: v === 'blackcat' ? 'blackcat' : 'gemini-neon' };
+      case 'gemini-blackcat':
+      case 'blackcat':
+        return { id: 'sprite-hero', variant: 'blackcat' };
+      case 'gemini-classic':
+        return { id: 'sprite-hero', variant: 'gemini-classic' };
+      case 'warrior':
+      case 'ironclad-warrior':
+        return { id: 'sprite-hero', variant: 'warrior' };
+      case 'spider':
+        return { id: 'arthropod', variant: (v && ARTHROPOD_VARIANTS.has(v)) ? v : (v || 'prism') };
+      case 'prism':
+      case 'carbon':
+      case 'centipede':
+      case 'walknet':
+      case 'limbo':
+        return { id: 'arthropod', variant: id };
+      case 'whale':
+        return { id: 'glyph-blueprint', variant: 'whale' };
+      case 'braille-cat':
+      case 'blueprint-line':
+        return { id: 'glyph-blueprint', variant: id };
+      case 'odm':
+        return { id: 'fantasy-actor', variant: 'odm' };
+      case 'angel':
+      case 'prism-spirit':
+        return { id: 'fantasy-actor', variant: 'angel' };
+      case 'cat':
+      case 'cyber-cat':
+        return { id: 'fantasy-actor', variant: 'cat' };
+      case 'skeleton':
+        return { id: 'fantasy-actor', variant: 'skeleton' };
+      case 'gemini':
+      case 'gemini-star':
+        return { id: 'fantasy-actor', variant: 'gemini-star' };
+      case 'ink':
+      case 'pixel':
+      case 'poly3d':
+      case 'hologram':
+      case 'origami':
+        return { id: 'stylized-craft', variant: id };
+      default:
+        break;
+    }
+
+    // Canonical Art Class IDs
+    if (Object.prototype.hasOwnProperty.call(CANONICAL_DEFAULTS, id)) {
+      return { id, variant: pickValidVariant(id, v) };
+    }
+
+    // Registered public pet (e.g. custom Codex sprite-pet bundle or third-party archetype)
+    if (pets.has(id)) {
+      const def = pets.get(id);
+      const hasVars = Array.isArray(def.variants) && def.variants.length > 0;
+      return { id, variant: hasVars ? pickValidVariant(id, v) : '' };
+    }
+
+    return null;
+  }
+
   const registry = {
+    registerEngine(def) {
+      if (!def || typeof def.id !== 'string') return;
+      engines.set(def.id, def);
+    },
+    getEngine(id) {
+      if (!id) return null;
+      return engines.get(id) || pets.get(id) || null;
+    },
     register(def) {
       if (!def || typeof def.id !== 'string') return;
       if (!pets.has(def.id)) order.push(def.id);
       pets.set(def.id, def);
+      engines.set(def.id, def);
       for (const fn of listeners) {
         try { fn(def); } catch {}
       }
     },
+    unregister(id) {
+      if (!pets.has(id)) return false;
+      pets.delete(id);
+      const idx = order.indexOf(id);
+      if (idx >= 0) order.splice(idx, 1);
+      for (const fn of listeners) {
+        try { fn(null); } catch {}
+      }
+      return true;
+    },
+    resolveAlias,
+    has(id) {
+      if (pets.has(id)) return true;
+      const aliased = resolveAlias(id);
+      return Boolean(aliased && aliased.id !== 'off' && pets.has(aliased.id));
+    },
     get(id) {
-      return pets.get(id) || pets.get(order[0]) || null;
+      if (pets.has(id)) return pets.get(id);
+      const aliased = resolveAlias(id);
+      if (aliased && aliased.id !== 'off' && pets.has(aliased.id)) {
+        return pets.get(aliased.id);
+      }
+      return pets.get(order[0]) || null;
     },
     list() {
       return order.map((id) => pets.get(id)).filter(Boolean);
+    },
+    categories() {
+      const all = registry.list();
+      const groups = [];
+      const seen = new Set();
+      for (const cat of CATEGORIES) {
+        const items = all.filter((p) => (p.category || 'art-class') === cat.id);
+        if (items.length > 0) {
+          groups.push({ id: cat.id, label: cat.label, pets: items });
+          seen.add(cat.id);
+        }
+      }
+      // Support any custom category added by third-party pet scripts
+      for (const p of all) {
+        const cid = p.category || 'art-class';
+        if (!seen.has(cid)) {
+          seen.add(cid);
+          groups.push({
+            id: cid,
+            label: p.categoryLabel || cid,
+            pets: all.filter((x) => (x.category || 'art-class') === cid),
+          });
+        }
+      }
+      return groups;
+    },
+    getVariant(pet, variantId) {
+      if (!pet || !Array.isArray(pet.variants) || pet.variants.length === 0) return null;
+      return (
+        pet.variants.find((v) => v.id === variantId) ||
+        (pet.defaultVariant ? pet.variants.find((v) => v.id === pet.defaultVariant) : null) ||
+        pet.variants[0]
+      );
     },
     onRegister(fn) {
       listeners.add(fn);

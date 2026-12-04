@@ -5,8 +5,9 @@
   const { drawCurvedBeam, drawSparkStar } = reg.draw;
 
   // 6. 惊悚骷髅 · Spectral Skeleton Wraith (Phase-blink dash echoes + chattering jaw + detached floating bone claws!)
-  reg.register({
+  (reg.registerEngine || reg.register)({
     id: 'skeleton',
+    category: 'creature',
     name: '幽灵骷髅 · Wraith',
     shortName: '骷髅',
     tagline: '幽浮瞬步 · 骨爪隔空刻蚀',

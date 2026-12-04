@@ -5,8 +5,9 @@
   const { drawSparkStar, drawPrismStar, drawCurvedBeam } = reg.draw;
 
   // 1. 双子星芒 · Gemini (Levity 3-tier distance transit: float / mid neko-leap / far star-portal + 3-body prism star orbit)
-  reg.register({
+  (reg.registerEngine || reg.register)({
     id: 'gemini',
+    category: 'starlight',
     name: '双子星芒 · Gemini',
     shortName: '双子星',
     tagline: '星浮光炮 · 变猫/星门跃迁',

@@ -1,22 +1,33 @@
 {
   "id": "pet-stage-fx",
-  "name": "界宠剧场 · Pet Stage FX",
-  "version": "1.2.1",
-  "description": "Live Canvas 独立子插件：参考 codespider-studio 概念集的多角色化身式表演与魔法特效包（双子星芒 / 双子星 Neon 精灵 / 字符巨鲸 / 机械蜘蛛 / 神圣天使 / 可爱橘猫 / 幽灵骷髅 / 立体机动斥候）。删除或禁用本目录不影响父插件运行。",
+  "name": "画布代码宠 · Canvas Pet Stage FX",
+  "version": "2.1.0",
+  "description": "Live Canvas 独立画布代码宠子插件：5 大美术大类 × 22 个活体角色（精修精灵图含铁壁狂战 / 节肢机械虫群 5 形态 / 字符与工程线 / 幻想物理剧场 / 风格化工艺材质 5 工艺 + Codex 精灵图集）。桌面宠物由独立插件 desktop-pet 管理，二者零耦合。",
   "enabled": true,
   "styles": [
     "styles.css"
   ],
   "scripts": [
+    "core/specs-bundle.js",
+    "core/display-policy.js",
+    "core/companion-fsm.js",
+    "core/perch-solver.js",
+    "core/kernel-probe.js",
+    "core/asset-resolver.js",
     "registry.js",
-    "pets/gemini.js",
+    "sprite-pet.js",
     "pets/gemini-neon.js",
-    "pets/whale.js",
+    "pets/sprite-hero.js",
     "pets/spider.js",
+    "pets/whale.js",
+    "pets/glyph-blueprint.js",
+    "pets/odm.js",
     "pets/angel.js",
     "pets/cat.js",
     "pets/skeleton.js",
-    "pets/odm.js",
+    "pets/gemini.js",
+    "pets/fantasy-actor.js",
+    "pets/stylized-craft.js",
     "index.js"
   ]
 }

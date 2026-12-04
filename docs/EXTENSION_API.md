@@ -79,7 +79,7 @@ window.LiveCanvasHost?.registerExtension({
 
 | Method / Property | Signature | Description |
 | :--- | :--- | :--- |
-| `version` | `string` | Host API version (`"1.0.0"`). |
+| `version` | `string` | Host API version (`"1.1.0"`). |
 | `on` | `(event: string, handler: (payload) => any) => () => void` | Subscribe to a host event; returns an unsubscribe function. |
 | `off` | `(event: string, handler: Function) => void` | Unsubscribe an event handler. |
 | `getTheme` | `() => 'dark' \| 'light'` | Current active canvas theme (synced with Antigravity). |
@@ -88,19 +88,22 @@ window.LiveCanvasHost?.registerExtension({
 | `getControlsRoot` | `() => HTMLElement` | Top-right floating toolbar slot where extensions can mount buttons/popovers. |
 | `measureSlot` | `(slot) => { x, y, rowTop, rowHeight, rowY, rowLeft, rowRight, hasCaret, text } \| null` | Measures the exact viewport-relative coordinates of a code line slot and its live typing caret. |
 | `getAssetUrl` | `(extId: string, relFile: string) => string` | Builds a tokenized `/api/ext-asset?...` URL for static assets inside your extension folder. |
+| `registerDisplayToggle` | `({ id, group?, label, description?, defaultValue?, onChange? }) => { get, set, unregister }` | Registers a persisted user toggle inside the host's display settings popover (e.g. `group: 'thought'`). |
+| `getDisplayToggle` | `(id: string) => boolean \| undefined` | Reads the current boolean state of a registered display toggle. |
 | `getStore` | `(key: string) => any` | Reads a value from the host's in-memory shared store. |
 | `setStore` | `(key: string, value: any) => any` | Writes a value to the host's in-memory shared store. |
 | `registerExtension` | `({ id, mount, unmount? }) => boolean` | Registers (or cleanly remounts) an extension with the host. |
 
 ---
 
-## 5. Host Event Catalog (14 Events)
+## 5. Host Event Catalog (15 Events)
 
 | Event | Payload | When Fired |
 | :--- | :--- | :--- |
 | `theme:change` | `{ theme }` | Dark/light theme changes. |
-| `agent:activity` | `{ active, activity }` | Agent turn state or active tool telemetry updates (`thinking`, `command`, `search`, `read`, `web`, `delegate`, etc.). |
-| `scene:start` | `{ wasStandby, file, previewSlot, isInspect?, isNewEmptyFile? }` | A new edit or read-inspection scene begins playing. |
+| `display:toggle` | `{ id, value }` | A user toggles a registered display option (e.g. `thought-pill` or a sub-plugin's toggle). |
+| `agent:activity` | `{ active, activity, thought?, inFlight?, agentStatus?, plan? }` | Agent turn state, thinking headline, live in-flight tasks, or active tool telemetry updates. |
+| `scene:start` | `{ wasStandby, file, previewSlot, isInspect?, isNewEmptyFile?, sceneType?, phase? }` | A new edit, inspect, terminal, checklist, card, or media scene begins playing. |
 | `window:glide` | `{ isSameFile, file }` | The attention sliding window glides to a new region or file. |
 | `line:insert` | `{ slot }` | A new line slot is inserted into the sliding window. |
 | `line:collapse` | `{ slot }` | A deleted line slot collapses out of the sliding window. |

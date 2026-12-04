@@ -4,8 +4,9 @@
   const { clamp, lerp, defaultPolitePerch } = reg.math;
 
   // 7. 立体机动斥候 · ODM Grapple Scout (Twin steel grapple cables + cyan pitons + pressurized gas puffs + dual-blade slash!)
-  reg.register({
+  (reg.registerEngine || reg.register)({
     id: 'odm',
+    category: 'creature',
     name: '立体机动斥候 · ODM',
     shortName: '机动斥候',
     tagline: '双锚钢索喷射 · 双刃斩修',

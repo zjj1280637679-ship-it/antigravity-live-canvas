@@ -1,5 +1,12 @@
 {
   "live-canvas-capture": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node hooks/capture.mjs",
+        "timeout": 5
+      }
+    ],
     "PreInvocation": [
       {
         "type": "command",

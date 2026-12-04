@@ -131,8 +131,9 @@
     ctx.restore();
   }
 
-  reg.register({
+  (reg.registerEngine || reg.register)({
     id: 'whale',
+    category: 'creature',
     name: '字符画巨鲸',
     shortName: '字符鲸',
     tagline: '虫洞鲸跃 · 字符水柱喷涌',

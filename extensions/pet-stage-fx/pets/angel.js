@@ -5,8 +5,9 @@
   const { drawSparkStar, drawCurvedBeam } = reg.draw;
 
   // 4. 神圣天使 · Divine Angel (Aerodynamic feathered wing glide + floating halo + holy light inscription + drifting feathers)
-  reg.register({
+  (reg.registerEngine || reg.register)({
     id: 'angel',
+    category: 'creature',
     name: '神圣天使 · Seraph',
     shortName: '天使',
     tagline: '双翼滑翔 · 圣光铭刻赐写',
